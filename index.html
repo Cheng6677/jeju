@@ -1017,14 +1017,6 @@ function renderMoney(){
       </div>
     </div>
 
-    <div class="sec-title">💳 姿綺刷卡 <span class="ko">카드 결제</span></div>
-    <div class="card cardpay">
-      <div class="row2">
-        <div><div class="k">刷卡總共</div><div class="v" id="cAll">NT$0</div></div>
-        <div><div class="k">其中大家分攤</div><div class="v" id="cShare">NT$0</div></div>
-      </div>
-    </div>
-
     <div class="sec-title">🤝 最後結算 <span class="ko">정산</span></div>
     <div class="card">
       <div class="small muted">包車費黑鐵出一半，另一半三家平分；吃飯、門票、購物這些共同花費三家平分，黑鐵不用出。韓幣現金是黑鐵出的錢，三家把自己分攤的現金還給黑鐵，沒花完的韓幣直接還黑鐵；姿綺刷卡的，由嘉音和冠儀還給姿綺。</div>
@@ -1117,8 +1109,6 @@ function refreshMoney(){
       <button class="del" data-act="delex" data-id="${esc(x.id)}" aria-label="刪除">✕</button></div>`).join('')
     : '<div class="empty">還沒有換匯紀錄，換好錢記在下面 👇</div>';
 
-  document.getElementById('cAll').textContent = NT(sD + mineCard());
-  document.getElementById('cShare').textContent = NT(sD);
 
   const shareOf = (f, pred) => state.expenses.filter(e=>shared(e)&&pred(e)).reduce((a,e)=>a+twdOf(e)*W(e,f),0);
   const F3 = ['嘉音','冠儀','姿綺'], cashF = {}, cardF = {};
