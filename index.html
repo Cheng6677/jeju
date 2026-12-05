@@ -745,7 +745,7 @@ async function recheckVerify(){
 let unsubs = [];
 function applyUser(user){
   currentUser = user;
-  canWrite = !!(isAllowed(user) && user.emailVerified);
+  canWrite = isAllowed(user);
   renderAuth(); refresh();
 }
 function listen(){
