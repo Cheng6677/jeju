@@ -460,6 +460,7 @@ const AIRPORT = {zh:'濟州國際機場', ko:'제주국제공항', addr:'제주�
 const DAYS = [
  {id:'day1', n:'Day 1', date:'12/12', wd:'六', title:'出發去濟州！', ko:'제주 도착!', deco:'plane',
   stops:[
+   {id:'d1o', time:'09:30', e:'🚗', name:'從家出發前往機場', notes:['11:40 前要到小港機場（起飛前 2 小時）']},
    {id:'d1a', time:'13:40', e:'🛫', name:'高雄小港機場 起飛', notes:['TW690 泰瑞航空・13:40 起飛 → 17:05 抵達濟州']},
    {id:'d1b', time:'17:05', e:'🛬', name:'抵達濟州國際機場', places:[AIRPORT],
     notes:['入境、領行李','18:00 司機在機場外等，行李直接放車上']},
@@ -830,14 +831,14 @@ async function connect(){
    Rendering
    ========================================================= */
 const view = document.getElementById('view');
-const ROUTES = ['prep', ...DAYS.map(d=>d.id), 'family', 'money'];
+const ROUTES = ['prep', ...DAYS.map(d=>d.id), 'money', 'family'];
 
 function renderTabs(cur){
   const items = [
     {id:'prep', a:'🧳 出發前', b:'준비'},
     ...DAYS.map(d=>({id:d.id, a:d.n, b:d.date+' ('+d.wd+')'})),
-    {id:'family', a:'👨‍👩‍👧 每家花多少', b:'가족별'},
     {id:'money', a:'💰 結算', b:'정산'},
+    {id:'family', a:'👨‍👩‍👧 每家花多少', b:'가족별'},
   ];
   document.getElementById('tabs').innerHTML = items.map(t=>
     `<a class="tab ${t.id===cur?'on':''}" href="#${t.id}">${t.a}<small>${t.b}</small></a>`).join('');
@@ -1018,8 +1019,6 @@ function renderFamily(){
       <div class="small muted" style="margin-top:4px;line-height:1.6">這裡算的是每家<b>真正負擔</b>的錢，不管是誰先付、最後要轉給誰。<br>旅行中每記一筆都會即時更新。</div>
     </div>
     <div id="mLock2"></div>
-    <div class="sec-title">📊 三家比一比 <span class="ko">한눈에 보기</span></div>
-    <div class="card" id="famCompare"></div>
     <div id="famWrap"></div>
     <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：機票和住宿是自己那份的一半（另一半黑鐵出）；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
   `;
@@ -1028,13 +1027,6 @@ function refreshFamily(){
   const sp = famSpend(), F3 = ['嘉音','冠儀','姿綺'];
   document.getElementById('mLock2').innerHTML = (mode==='db' && !currentUser)
     ? `<div class="card locknote">🔐 登入之後才看得到旅行中的花費，現在只算了機票、住宿和包車訂金<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
-  const max = Math.max(1, ...F3.map(f=>sp[f].total));
-  document.getElementById('famCompare').innerHTML = F3.map(f=>`
-    <div class="fc">
-      <div class="fcn"><b>${f}</b><span class="small muted">${FAM_KIDS[f]}</span></div>
-      <div class="track"><i style="width:${sp[f].total/max*100}%;background:${FAM_COLOR[f]}"></i></div>
-      <div class="fcv"><b>${NT(sp[f].total)}</b></div>
-    </div>`).join('') + `<div class="hint" style="text-align:right">三家合計 ${NT(F3.reduce((a,f)=>a+sp[f].total,0))}${sp.姿綺.rows.find(x=>x.mine).v>0?'（含姿綺個人刷卡）':''}</div>`;
   document.getElementById('famWrap').innerHTML = [...F3,'黑鐵'].map(f=>{
     const d = sp[f], mx = Math.max(1, ...d.rows.map(x=>x.v));
     return `<div class="sec-title">${f==='黑鐵'?'👴':'🏠'} ${f}家 <span class="ko">${FAM_KIDS[f]}・${PPL[f]} 人</span></div>
