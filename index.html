@@ -269,6 +269,16 @@ body.ro .recbtn{display:none !important}
 .mine{background:linear-gradient(180deg,#FFF1F5,#FFE3EC)}
 .hint{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.5}
 .dayhero h2,.dayhero .ko{padding-right:64px}
+.fc{display:grid;grid-template-columns:76px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dotted var(--line)}
+.fc:last-of-type{border-bottom:none}
+.fcn b{display:block;font-size:17px}
+.fc .track{height:16px;background:#EEF5FA;border-radius:99px;overflow:hidden;border:2px solid var(--ink)}
+.fc .track i{display:block;height:100%}
+.fcv{text-align:right}.fcv b{display:block;font-family:'Jua','Huninn',sans-serif;font-weight:normal;font-size:19px}
+.famtop{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px}
+.famv{font-family:'Jua','Huninn',sans-serif;font-size:32px;line-height:1.1}
+.pp{text-align:right}.pp b{font-size:18px}
+.minebar span:first-child{color:#B23B62}
 .locknote{text-align:center;padding:14px 10px;font-size:14px}
 .tipcard{background:linear-gradient(180deg,#FFF8E6,#FFF3D6);border-style:dashed}
 .tipcard h4{margin:0 0 4px;font-size:16px;display:flex;align-items:center;gap:6px}
@@ -422,8 +432,12 @@ const CAT_ZH = {'導遊包車費':'car','飲食':'food','購物':'shop','門票'
 const FAM = ['黑鐵','嘉音','冠儀','姿綺'];
 const PPL = {黑鐵:2, 嘉音:3, 冠儀:3, 姿綺:2};
 const FLY = 9032;
-const ASTAR_KRW = {黑鐵:280000, 嘉音:350000, 冠儀:378000, 姿綺:280000}, ASTAR_KRW_T = 1288000, ASTAR_EST = 32192;
-const LAND = {黑鐵:6655, 嘉音:9507, 冠儀:9507, 姿綺:6655}, LAND_T = 32324;
+/* 阿斯塔爾實際刷卡 29,550，照訂房單上各房的韓幣房價比例分 */
+const ASTAR_KRW = {黑鐵:280000, 嘉音:350000, 冠儀:378000, 姿綺:280000}, ASTAR_KRW_T = 1288000, ASTAR_T = 29550;
+const DEP = 5000; // 包車訂金（台幣，黑鐵先付）
+/* 藍鼎實際刷卡 29,523，照訂房單上各房的韓幣房價比例分 */
+const LAND_KRW = {黑鐵:266266, 嘉音:380380, 冠儀:380380, 姿綺:266266}, LAND_KRW_T = 1293292, LAND_T = 29523;
+const LAND = Object.fromEntries(Object.entries(LAND_KRW).map(([f,k])=>[f, LAND_T*k/LAND_KRW_T]));
 
 const TODOS = [
   {id:'arrival', t:'填韓國電子入境卡 e-Arrival Card', d:'12/9 起可以填（抵達前 3 天內），10 個人都要填，免費。住宿填 Astar Hotel。台灣護照 2026/12/31 前不用申請 K-ETA。', link:'https://www.e-arrivalcard.go.kr', linkT:'e-arrivalcard.go.kr'},
@@ -622,17 +636,19 @@ const remainKRW = () => exchangedKRW() - cashSpentKRW();
 const sumStop = id => state.expenses.filter(e=>e.stop===id && shared(e)).reduce((a,e)=>a+twdOf(e),0);
 const sumDay = d => state.expenses.filter(e=>STOP_DAY[e.stop]===d && shared(e)).reduce((a,e)=>a+twdOf(e),0);
 function flyHotel(){
-  const aT = state.set.astar>0 ? state.set.astar : ASTAR_EST, ast={}, own={}, pay={};
-  FAM.forEach(f=>{ ast[f]=aT*ASTAR_KRW[f]/ASTAR_KRW_T; own[f]=FLY*PPL[f]+ast[f]+LAND[f]; });
+  const F3 = ['嘉音','冠儀','姿綺'], fly={}, ast={}, room={}, own={}, flyH={}, roomH={}, pay={};
+  FAM.forEach(f=>{ fly[f]=FLY*PPL[f]; ast[f]=ASTAR_T*ASTAR_KRW[f]/ASTAR_KRW_T; room[f]=ast[f]+LAND[f]; own[f]=fly[f]+room[f]; });
+  F3.forEach(f=>{ flyH[f]=fly[f]/2; roomH[f]=room[f]/2; pay[f]=own[f]/2; });
+  const flyHT = fly.黑鐵 + F3.reduce((a,f)=>a+flyH[f],0);   // 黑鐵負擔的機票
+  const roomHT = room.黑鐵 + F3.reduce((a,f)=>a+roomH[f],0); // 黑鐵負擔的房間（要給姿綺）
+  pay.黑鐵 = flyHT + roomHT;
   const T = FAM.reduce((a,f)=>a+own[f],0);
-  FAM.forEach(f=>{ if(f!=='黑鐵') pay[f] = own[f]/2; });
-  pay.黑鐵 = T - pay.嘉音 - pay.冠儀 - pay.姿綺;
-  return {aT, ast, own, pay, T};
+  return {fly, ast, room, own, flyH, roomH, flyHT, roomHT, pay, T};
 }
 const sharedCash = () => state.expenses.filter(e=>shared(e)&&isCash(e)).reduce((a,e)=>a+twdOf(e),0);
 const sharedCard = () => state.expenses.filter(e=>shared(e)&&!isCash(e)).reduce((a,e)=>a+twdOf(e),0);
 const mineCard = () => state.expenses.filter(e=>!shared(e)).reduce((a,e)=>a+twdOf(e),0);
-const totalTWD = () => flyHotel().T + sharedCash() + sharedCard();
+const totalTWD = () => flyHotel().T + DEP + sharedCash() + sharedCard();
 
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const NT = n => 'NT$' + fmt(n);
@@ -814,13 +830,14 @@ async function connect(){
    Rendering
    ========================================================= */
 const view = document.getElementById('view');
-const ROUTES = ['prep', ...DAYS.map(d=>d.id), 'money'];
+const ROUTES = ['prep', ...DAYS.map(d=>d.id), 'family', 'money'];
 
 function renderTabs(cur){
   const items = [
     {id:'prep', a:'🧳 出發前', b:'준비'},
     ...DAYS.map(d=>({id:d.id, a:d.n, b:d.date+' ('+d.wd+')'})),
-    {id:'money', a:'💰 花費', b:'가계부'},
+    {id:'family', a:'👨‍👩‍👧 每家花多少', b:'가족별'},
+    {id:'money', a:'💰 結算', b:'정산'},
   ];
   document.getElementById('tabs').innerHTML = items.map(t=>
     `<a class="tab ${t.id===cur?'on':''}" href="#${t.id}">${t.a}<small>${t.b}</small></a>`).join('');
@@ -974,6 +991,62 @@ function renderPrep(){
   `;
 }
 
+/* ---------- 每家花多少 ---------- */
+const FAM_COLOR = {嘉音:'#3BA7E0', 冠儀:'#FF8A78', 姿綺:'#F2A93B', 黑鐵:'#8C97A5'};
+const FAM_KIDS = {嘉音:'2 大 1 小', 冠儀:'1 大 2 小', 姿綺:'2 大', 黑鐵:'2 大'};
+function famSpend(){
+  const fh = flyHotel();
+  const catSum = k => state.expenses.filter(e=>shared(e)&&e.cat===k).reduce((a,e)=>a+twdOf(e),0);
+  const car = DEP + catSum('car'), out = {};
+  FAM.forEach(f=>{
+    const ht = f==='黑鐵', r = [];
+    r.push({e:'✈️', n:'機票', v: ht ? fh.flyHT : fh.flyH[f], h: ht ? '自己家全部＋三家另一半' : '自己機票的一半'});
+    r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '自己家全部＋三家另一半' : '自己房間的一半'});
+    r.push({e:'🚐', n:'包車費', v: car*(ht?1/2:1/6), h: ht ? '含訂金，出一半' : '含訂金，分 1/6'});
+    if(!ht){
+      CATS.filter(c=>c.k!=='car').forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/3, h:'三家平分'}));
+      if(f==='姿綺') r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'自己買的，不分攤', mine:1});
+    }
+    out[f] = {rows:r, total: r.reduce((a,x)=>a+x.v,0)};
+  });
+  return out;
+}
+function renderFamily(){
+  view.innerHTML = `
+    <div class="card bigmoney" style="margin-top:4px">
+      <div class="lab">👨‍👩‍👧 每一家到目前為止花了多少</div>
+      <div class="small muted" style="margin-top:4px;line-height:1.6">這裡算的是每家<b>真正負擔</b>的錢，不管是誰先付、最後要轉給誰。<br>旅行中每記一筆都會即時更新。</div>
+    </div>
+    <div id="mLock2"></div>
+    <div class="sec-title">📊 三家比一比 <span class="ko">한눈에 보기</span></div>
+    <div class="card" id="famCompare"></div>
+    <div id="famWrap"></div>
+    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：機票和住宿是自己那份的一半（另一半黑鐵出）；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
+  `;
+}
+function refreshFamily(){
+  const sp = famSpend(), F3 = ['嘉音','冠儀','姿綺'];
+  document.getElementById('mLock2').innerHTML = (mode==='db' && !currentUser)
+    ? `<div class="card locknote">🔐 登入之後才看得到旅行中的花費，現在只算了機票、住宿和包車訂金<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
+  const max = Math.max(1, ...F3.map(f=>sp[f].total));
+  document.getElementById('famCompare').innerHTML = F3.map(f=>`
+    <div class="fc">
+      <div class="fcn"><b>${f}</b><span class="small muted">${FAM_KIDS[f]}</span></div>
+      <div class="track"><i style="width:${sp[f].total/max*100}%;background:${FAM_COLOR[f]}"></i></div>
+      <div class="fcv"><b>${NT(sp[f].total)}</b></div>
+    </div>`).join('') + `<div class="hint" style="text-align:right">三家合計 ${NT(F3.reduce((a,f)=>a+sp[f].total,0))}${sp.姿綺.rows.find(x=>x.mine).v>0?'（含姿綺個人刷卡）':''}</div>`;
+  document.getElementById('famWrap').innerHTML = [...F3,'黑鐵'].map(f=>{
+    const d = sp[f], mx = Math.max(1, ...d.rows.map(x=>x.v));
+    return `<div class="sec-title">${f==='黑鐵'?'👴':'🏠'} ${f}家 <span class="ko">${FAM_KIDS[f]}・${PPL[f]} 人</span></div>
+    <div class="card famcard" style="border-top:8px solid ${FAM_COLOR[f]}">
+      <div class="famtop"><div><div class="small muted">${f==='黑鐵'?'黑鐵這趟負擔':'目前總共花了'}</div><div class="famv">${NT(d.total)}</div></div></div>
+      <div class="bars">${d.rows.map(x=>`
+        <div class="bar${x.mine?' minebar':''}"><span>${x.e} ${x.n}</span><span class="track"><i style="width:${x.v/mx*100}%;background:${x.mine?'#F25C78':FAM_COLOR[f]}"></i></span><span class="amt2">${NT(x.v)}<small class="muted" style="display:block;font-size:11px">${x.h}</small></span></div>`).join('')}</div>
+      ${f==='黑鐵'?'<div class="hint">黑鐵不用分攤吃飯、門票、購物這些花費。</div>':''}
+    </div>`;
+  }).join('');
+}
+
 function renderMoney(){
   view.innerHTML = `
     <div class="card bigmoney" style="margin-top:4px">
@@ -985,12 +1058,11 @@ function renderMoney(){
 
     <div class="sec-title">✈️ 機票＋住宿 <span class="ko">항공권・숙소</span></div>
     <div class="card">
-      <div class="small muted">黑鐵先付全部。機票每人 ${fmt(FLY)}，房間照各家名下那間算；黑鐵幫每一家出一半，所以嘉音、冠儀、姿綺各付自己合計的一半，黑鐵自己家的全部由他出。</div>
+      <div class="small muted">機票黑鐵先付 ${fmt(FLY*10)}，住宿姿綺先付 ${fmt(ASTAR_T+LAND_T)}（阿斯塔爾 ${fmt(ASTAR_T)}＋藍鼎 ${fmt(LAND_T)}）。</div>
+      <div class="hint" style="color:var(--ink);font-size:14px">👉 算法：每家把「自己的機票＋自己的兩間房」加起來<b>除以 2</b>。機票那一半給黑鐵，房間那一半給姿綺。黑鐵出自己家的全部，再補上三家的另一半。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl" id="flyTbl"></table></div>
-      <div class="astarform">
-        <div class="flab">阿斯塔爾實際刷卡台幣（刷完再填，沒填先用 ${fmt(ASTAR_EST)} 估）</div>
-        <div class="mini"><input class="amt" id="astarIn" inputmode="numeric" placeholder="${ASTAR_EST}"><button class="btn pri" data-act="astar">更新</button></div>
-      </div>
+      <div class="hint">機票每人 ${fmt(FLY)}，大人小孩一樣價；房價照訂房單上各房的價錢比例，換算成實際刷卡金額。</div>
+      <div class="hint" style="margin-top:10px">🚐 包車訂金 ${NT(DEP)} 也是黑鐵先付：黑鐵出一半 ${NT(DEP/2)}，嘉音、冠儀、姿綺各 ${NT(DEP/6)}，已經算進最後結算。</div>
     </div>
 
     <div class="sec-title">👛 韓幣現金 <span class="ko">원화 지갑</span></div>
@@ -1019,7 +1091,7 @@ function renderMoney(){
 
     <div class="sec-title">🤝 最後結算 <span class="ko">정산</span></div>
     <div class="card">
-      <div class="small muted">包車費黑鐵出一半，另一半三家平分；吃飯、門票、購物這些共同花費三家平分，黑鐵不用出。韓幣現金是黑鐵出的錢，三家把自己分攤的現金還給黑鐵，沒花完的韓幣直接還黑鐵；姿綺刷卡的，由嘉音和冠儀還給姿綺。</div>
+      <div class="small muted">包車費黑鐵出一半，另一半三家平分；吃飯、門票、購物這些共同花費三家平分，黑鐵不用出。錢是誰先付的就還給誰：機票、包車訂金、韓幣現金是黑鐵出的，還給黑鐵；住宿和姿綺刷卡的，還給姿綺。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl set" id="setTbl"></table></div>
       <div class="hint" id="setNote"></div>
       <div class="xform" id="htBox" style="margin-top:12px"></div>
@@ -1078,18 +1150,23 @@ function refresh(){
   if(tc){ tc.textContent = `${done} / ${TODOS.length}`; document.getElementById('todoBar').style.width = (done/TODOS.length*100)+'%'; }
 
   if(document.getElementById('mTotal')) refreshMoney();
+  if(document.getElementById('famWrap')) refreshFamily();
 }
 
 function refreshMoney(){
   const fh = flyHotel(), sC = sharedCash(), sD = sharedCard();
-  document.getElementById('mTotal').textContent = NT(fh.T + sC + sD);
-  document.getElementById('mTotalSub').innerHTML = `機票＋住宿 ${NT(fh.T)} ＋ 韓幣現金 ${NT(sC)} ＋ 姿綺刷卡 ${NT(sD)}<br>不含姿綺個人花費`;
+  document.getElementById('mTotal').textContent = NT(fh.T + DEP + sC + sD);
+  document.getElementById('mTotalSub').innerHTML = `機票＋住宿 ${NT(fh.T)} ＋ 包車訂金 ${NT(DEP)} ＋ 韓幣現金 ${NT(sC)} ＋ 姿綺刷卡 ${NT(sD)}<br>不含姿綺個人花費`;
   document.getElementById('mLock').innerHTML = (mode==='db' && !currentUser)
     ? `<div class="card locknote">🔐 登入之後才看得到大家即時記的帳<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
 
-  document.getElementById('flyTbl').innerHTML = `<tr><th>家庭</th><th>機票</th><th>阿斯塔爾</th><th>藍鼎</th><th>合計</th><th>要付</th></tr>` +
-    FAM.map(f=>`<tr${f==='黑鐵'?' class="ht"':''}><td>${f}<small>${PPL[f]} 人</small></td><td>${fmt(FLY*PPL[f])}</td><td>${fmt(fh.ast[f])}</td><td>${fmt(LAND[f])}</td><td>${fmt(fh.own[f])}</td><td><b>${fmt(fh.pay[f])}</b>${f==='黑鐵'?'<small>自己家＋三家的一半</small>':''}</td></tr>`).join('') ;
-  const ai = document.getElementById('astarIn'); if(ai) ai.placeholder = state.set.astar>0 ? String(state.set.astar) : String(ASTAR_EST);
+  document.getElementById('flyTbl').innerHTML = `<tr><th>家庭</th><th>機票</th><th>兩間房</th><th>÷2 要付</th></tr>` +
+    ['嘉音','冠儀','姿綺'].map(f=>`<tr><td>${f}<small>${PPL[f]} 人</small></td>
+      <td>${fmt(fh.fly[f])}<small>${PPL[f]}×${fmt(FLY)}</small></td>
+      <td>${fmt(fh.room[f])}<small>${fmt(fh.ast[f])}＋${fmt(LAND[f])}</small></td>
+      <td><b>${fmt(fh.pay[f])}</b><small>給黑鐵 ${fmt(fh.flyH[f])}<br>${f==='姿綺'?`房間 ${fmt(fh.roomH[f])} 已自己付`:`給姿綺 ${fmt(fh.roomH[f])}`}</small></td></tr>`).join('') +
+    `<tr class="ht"><td>黑鐵<small>2 人</small></td><td>${fmt(fh.fly.黑鐵)}<small>2×${fmt(FLY)}</small></td><td>${fmt(fh.room.黑鐵)}<small>${fmt(fh.ast.黑鐵)}＋${fmt(LAND.黑鐵)}</small></td>
+      <td><b>${fmt(fh.pay.黑鐵)}</b><small>自己家全部＋三家另一半</small></td></tr>`;
 
   const ex = exchangedKRW(), sp = cashSpentKRW(), rem = ex - sp;
   const r = document.getElementById('mRemain');
@@ -1114,31 +1191,39 @@ function refreshMoney(){
   const F3 = ['嘉音','冠儀','姿綺'], cashF = {}, cardF = {};
   F3.forEach(f=>{ cashF[f]=shareOf(f,isCash); cardF[f]=shareOf(f,e=>!isCash(e)); });
   const htCard = shareOf('黑鐵', e=>!isCash(e));
+  const toHT = {}, toZQ = {};
+  F3.forEach(f=>{ toHT[f] = fh.flyH[f] + cashF[f] + DEP/6; toZQ[f] = f==='姿綺' ? 0 : fh.roomH[f] + cardF[f]; });
+  const htToZQ = fh.roomHT + htCard;
   document.getElementById('setTbl').innerHTML = `<tr><th>家庭</th><th>給黑鐵</th><th>給姿綺</th></tr>` +
     F3.map(f=>`<tr><td>${f}</td>
-      <td><b>${NT(fh.pay[f]+cashF[f])}</b><small>機票住宿 ${fmt(fh.pay[f])}<br>＋現金分攤 ${fmt(cashF[f])}</small></td>
-      <td><b>${f==='姿綺'?'—':NT(cardF[f])}</b><small>${f==='姿綺'?'自己那份已經刷了':'刷卡分攤'}</small></td></tr>`).join('') +
-    (htCard>0.5 ? `<tr><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htCard)}</b><small>刷卡付的包車費一半</small></td></tr>` : '');
-  document.getElementById('setNote').textContent = `共同花費：韓幣現金 ${NT(sC)}、姿綺刷卡 ${NT(sD)}。包車費黑鐵出一半、三家各 1/6；其他花費三家各 1/3。沒花完的韓幣 ${KR(rem)} 直接還給黑鐵。`;
+      <td><b>${NT(toHT[f])}</b><small>機票 ${fmt(fh.flyH[f])}<br>＋現金 ${fmt(cashF[f])}<br>＋包車訂金 ${fmt(DEP/6)}</small></td>
+      <td><b>${f==='姿綺'?'—':NT(toZQ[f])}</b><small>${f==='姿綺'?'自己那份已經付了':`房間 ${fmt(fh.roomH[f])}<br>＋刷卡 ${fmt(cardF[f])}`}</small></td></tr>`).join('') +
+    `<tr class="ht"><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htToZQ)}</b><small>房間 ${fmt(fh.roomHT)}${htCard>0.5?`<br>＋刷卡包車 ${fmt(htCard)}`:''}</small></td></tr>`;
+  const net = htToZQ - toHT.姿綺;
+  document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>包車費黑鐵出一半、三家各 1/6；其他花費三家各 1/3。沒花完的韓幣 ${KR(rem)} 直接還給黑鐵。`;
   document.getElementById('pAll').textContent = NT(mineCard());
   const exT = exchangedTWD(), remT = Math.max(0,rem)*rate();
+    const back = F3.reduce((a,f)=>a+fh.flyH[f],0), backCash = F3.reduce((a,f)=>a+cashF[f],0);
   document.getElementById('htBox').innerHTML = `<div style="font-size:15px;margin-bottom:4px">🧾 黑鐵的帳</div>
-    <div class="daytot"><span>先付機票＋住宿</span><b>${NT(fh.T)}</b></div>
+    <div class="daytot"><span>先付機票</span><b>${NT(FLY*10)}</b></div>
+    <div class="daytot"><span>先付包車訂金</span><b>${NT(DEP)}</b></div>
     <div class="daytot"><span>拿給姿綺換韓幣</span><b>${NT(exT)}</b></div>
-    <div class="daytot"><span>三家還的機票住宿</span><b>− ${NT(fh.pay.嘉音+fh.pay.冠儀+fh.pay.姿綺)}</b></div>
-    <div class="daytot"><span>三家還的現金</span><b>− ${NT(cashF.嘉音+cashF.冠儀+cashF.姿綺)}</b></div>
+    <div class="daytot"><span>給姿綺的住宿${htCard>0.5?'＋刷卡包車':''}</span><b>${NT(htToZQ)}</b></div>
+    <div class="daytot"><span>三家還的機票</span><b>− ${NT(back)}</b></div>
+    <div class="daytot"><span>三家還的包車訂金</span><b>− ${NT(DEP/2)}</b></div>
+    <div class="daytot"><span>三家還的現金</span><b>− ${NT(backCash)}</b></div>
     <div class="daytot"><span>還回來的韓幣 ${KR(Math.max(0,rem))}</span><b>− ${NT(remT)}</b></div>
-    <div class="daytot"><span>黑鐵這趟總共出</span><b>${NT(fh.T+exT-(fh.pay.嘉音+fh.pay.冠儀+fh.pay.姿綺)-(cashF.嘉音+cashF.冠儀+cashF.姿綺)-remT+htCard)}</b></div>`;
+    <div class="daytot"><span>黑鐵這趟總共出</span><b>${NT(FLY*10+DEP+exT+htToZQ-back-DEP/2-backCash-remT)}</b></div>`;
 
-  const rows = [{e:'✈️',n:'機票',c:'#8FB0F5',v:FLY*10},{e:'🏨',n:'住宿',c:'#F7B58C',v:fh.aT+LAND_T},
-    ...CATS.map(c=>({e:c.e,n:c.n,c:c.c,v:state.expenses.filter(e=>shared(e)&&e.cat===c.k).reduce((a,e)=>a+twdOf(e),0)}))];
+  const rows = [{e:'✈️',n:'機票',c:'#8FB0F5',v:FLY*10},{e:'🏨',n:'住宿',c:'#F7B58C',v:ASTAR_T+LAND_T},
+    ...CATS.map(c=>({e:c.e,n:c.n,c:c.c,v:state.expenses.filter(e=>shared(e)&&e.cat===c.k).reduce((a,e)=>a+twdOf(e),0)+(c.k==='car'?DEP:0)}))];
   const tot = rows.reduce((a,x)=>a+x.v,0), max = Math.max(1,...rows.map(x=>x.v));
   document.getElementById('mBars').innerHTML = rows.map(x=>`
     <div class="bar"><span>${x.e} ${x.n}</span><span class="track"><i style="width:${x.v/max*100}%;background:${x.c}"></i></span><span class="amt2">${NT(x.v)}${tot>0?` <span class="muted small">${Math.round(x.v/tot*100)}%</span>`:''}</span></div>`).join('');
 
   const dayRows = [{id:'prep', n:'🧳 出發前'}, ...DAYS.map(d=>({id:d.id, n:`${d.n}・${d.date}（${d.wd}）`}))];
   document.getElementById('mDays').innerHTML = dayRows.map(d=>`
-    <div class="daytot"><a href="#${d.id}">${d.n} ›</a><b>${NT(sumDay(d.id))}</b></div>`).join('');
+    <div class="daytot"><a href="#${d.id}">${d.n} ›</a><b>${NT(sumDay(d.id)+(d.id==='prep'?DEP:0))}</b></div>`).join('');
 }
 
 /* =========================================================
@@ -1346,6 +1431,7 @@ function route(){
   renderTabs(cur);
   if(cur==='prep') renderPrep();
   else if(cur==='money') renderMoney();
+  else if(cur==='family') renderFamily();
   else renderDay(DAYS.find(d=>d.id===cur));
   refresh();
 }
