@@ -639,9 +639,10 @@ const sumDay = d => state.expenses.filter(e=>STOP_DAY[e.stop]===d && shared(e)).
 function flyHotel(){
   const F3 = ['嘉音','冠儀','姿綺'], fly={}, ast={}, room={}, own={}, flyH={}, roomH={}, pay={};
   FAM.forEach(f=>{ fly[f]=FLY*PPL[f]; ast[f]=ASTAR_T*ASTAR_KRW[f]/ASTAR_KRW_T; room[f]=ast[f]+LAND[f]; own[f]=fly[f]+room[f]; });
-  F3.forEach(f=>{ flyH[f]=fly[f]/2; roomH[f]=room[f]/2; pay[f]=own[f]/2; });
+  const H = ASTAR_T + LAND_T; // 住宿不分房型：總額÷2 黑鐵出，另一半三家平分
+  F3.forEach(f=>{ flyH[f]=fly[f]/2; roomH[f]=H/6; pay[f]=flyH[f]+roomH[f]; });
   const flyHT = fly.黑鐵 + F3.reduce((a,f)=>a+flyH[f],0);   // 黑鐵負擔的機票
-  const roomHT = room.黑鐵 + F3.reduce((a,f)=>a+roomH[f],0); // 黑鐵負擔的房間（要給姿綺）
+  const roomHT = H/2;                                       // 黑鐵負擔的住宿（要給姿綺）
   pay.黑鐵 = flyHT + roomHT;
   const T = FAM.reduce((a,f)=>a+own[f],0);
   return {fly, ast, room, own, flyH, roomH, flyHT, roomHT, pay, T};
@@ -1002,7 +1003,7 @@ function famSpend(){
   FAM.forEach(f=>{
     const ht = f==='黑鐵', r = [];
     r.push({e:'✈️', n:'機票', v: ht ? fh.flyHT : fh.flyH[f], h: ht ? '自己家全部＋三家另一半' : '自己機票的一半'});
-    r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '自己家全部＋三家另一半' : '自己房間的一半'});
+    r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '住宿總額的一半' : '住宿總額÷2÷3'});
     r.push({e:'🚐', n:'包車費', v: car*(ht?1/2:1/6), h: ht ? '含訂金，出一半' : '含訂金，分 1/6'});
     if(!ht){
       CATS.filter(c=>c.k!=='car').forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/3, h:'三家平分'}));
@@ -1020,7 +1021,7 @@ function renderFamily(){
     </div>
     <div id="mLock2"></div>
     <div id="famWrap"></div>
-    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：機票和住宿是自己那份的一半（另一半黑鐵出）；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
+    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
   `;
 }
 function refreshFamily(){
@@ -1051,9 +1052,9 @@ function renderMoney(){
     <div class="sec-title">✈️ 機票＋住宿 <span class="ko">항공권・숙소</span></div>
     <div class="card">
       <div class="small muted">機票黑鐵先付 ${fmt(FLY*10)}，住宿姿綺先付 ${fmt(ASTAR_T+LAND_T)}（阿斯塔爾 ${fmt(ASTAR_T)}＋藍鼎 ${fmt(LAND_T)}）。</div>
-      <div class="hint" style="color:var(--ink);font-size:14px">👉 算法：每家把「自己的機票＋自己的兩間房」加起來<b>除以 2</b>。機票那一半給黑鐵，房間那一半給姿綺。黑鐵出自己家的全部，再補上三家的另一半。</div>
+      <div class="hint" style="color:var(--ink);font-size:14px">👉 算法<br>✈️ <b>機票</b>：每家自己的機票除以 2，這一半還給黑鐵。黑鐵出自己家的全部，再補上三家的另一半。<br>🏨 <b>住宿</b>：不分房型，兩間飯店總額 ${fmt(ASTAR_T+LAND_T)} 除以 2 由黑鐵出，另一半三家平分，每家 ${fmt((ASTAR_T+LAND_T)/6)}，還給姿綺。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl" id="flyTbl"></table></div>
-      <div class="hint">機票每人 ${fmt(FLY)}，大人小孩一樣價；房價照訂房單上各房的價錢比例，換算成實際刷卡金額。</div>
+      <div class="hint">機票每人 ${fmt(FLY)}，大人小孩一樣價。</div>
       <div class="hint" style="margin-top:10px">🚐 包車訂金 ${NT(DEP)} 也是黑鐵先付：黑鐵出一半 ${NT(DEP/2)}，嘉音、冠儀、姿綺各 ${NT(DEP/6)}，已經算進最後結算。</div>
     </div>
 
@@ -1153,13 +1154,14 @@ function refreshMoney(){
   document.getElementById('mLock').innerHTML = (mode==='db' && !currentUser)
     ? `<div class="card locknote">🔐 登入之後才看得到大家即時記的帳<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
 
-  document.getElementById('flyTbl').innerHTML = `<tr><th>家庭</th><th>機票</th><th>兩間房</th><th>÷2 要付</th></tr>` +
+  const H = ASTAR_T + LAND_T;
+  document.getElementById('flyTbl').innerHTML = `<tr><th>家庭</th><th>機票÷2</th><th>住宿</th><th>要付</th></tr>` +
     ['嘉音','冠儀','姿綺'].map(f=>`<tr><td>${f}<small>${PPL[f]} 人</small></td>
-      <td>${fmt(fh.fly[f])}<small>${PPL[f]}×${fmt(FLY)}</small></td>
-      <td>${fmt(fh.room[f])}<small>${fmt(fh.ast[f])}＋${fmt(LAND[f])}</small></td>
-      <td><b>${fmt(fh.pay[f])}</b><small>給黑鐵 ${fmt(fh.flyH[f])}<br>${f==='姿綺'?`房間 ${fmt(fh.roomH[f])} 已自己付`:`給姿綺 ${fmt(fh.roomH[f])}`}</small></td></tr>`).join('') +
-    `<tr class="ht"><td>黑鐵<small>2 人</small></td><td>${fmt(fh.fly.黑鐵)}<small>2×${fmt(FLY)}</small></td><td>${fmt(fh.room.黑鐵)}<small>${fmt(fh.ast.黑鐵)}＋${fmt(LAND.黑鐵)}</small></td>
-      <td><b>${fmt(fh.pay.黑鐵)}</b><small>自己家全部＋三家另一半</small></td></tr>`;
+      <td>${fmt(fh.flyH[f])}<small>${PPL[f]}×${fmt(FLY)}÷2<br>給黑鐵</small></td>
+      <td>${fmt(fh.roomH[f])}<small>${fmt(H)}÷2÷3<br>${f==='姿綺'?'已自己付':'給姿綺'}</small></td>
+      <td><b>${fmt(fh.pay[f])}</b></td></tr>`).join('') +
+    `<tr class="ht"><td>黑鐵<small>2 人</small></td><td>${fmt(fh.flyHT)}<small>自己家全部＋三家另一半</small></td><td>${fmt(fh.roomHT)}<small>${fmt(H)}÷2<br>給姿綺</small></td>
+      <td><b>${fmt(fh.pay.黑鐵)}</b></td></tr>`;
 
   const ex = exchangedKRW(), sp = cashSpentKRW(), rem = ex - sp;
   const r = document.getElementById('mRemain');
