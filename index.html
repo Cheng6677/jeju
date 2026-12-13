@@ -246,6 +246,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:6px 0 30px}
 .flab{font-size:12.5px;color:var(--muted);margin-top:10px}
 .tag.card{background:#ECE7FF;color:#5A46B8}
 .tag.zq{background:#FFE3EC;color:#B23B62}
+.tag.ht{background:#E6EBF1;color:#4A5768}
+.seg2 button{white-space:nowrap}
 .cats{grid-template-columns:repeat(4,1fr)}
 .lockcat{background:var(--pink-l);border:2px solid var(--ink);border-radius:12px;padding:7px 10px;font-size:14px}
 .split{font-size:13px;color:var(--pink-d);margin-top:2px;min-height:18px}
@@ -626,9 +628,11 @@ function rate(){ let k=0,t=0; state.exchanges.forEach(x=>{ if(x.twd>0 && x.krw>0
 const rateFromExchanges = () => state.exchanges.some(x=>x.twd>0 && x.krw>0);
 const isCash = e => e.cur==='KRW';                 // 韓幣＝現金；台幣＝姿綺刷卡
 const twdOf = e => e.cur==='TWD' ? e.amt : e.amt*rate();
-const shared = e => e.own!=='zq';
+const shared = e => e.own!=='zq';           // 大家的花費（含黑鐵全付），不含姿綺個人
+const mine = e => e.own==='zq';               // 姿綺個人
+const htAll = e => e.own==='ht';              // 姿綺刷卡、黑鐵全付
 /* 分攤比例：包車費黑鐵出一半、三家各 1/6；其他共同花費三家各 1/3，黑鐵不出 */
-const W = (e,f) => f==='黑鐵' ? (e.cat==='car' ? 0.5 : 0) : (e.cat==='car' ? 1/6 : 1/3);
+const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : f==='黑鐵' ? (e.cat==='car' ? 0.5 : 0) : (e.cat==='car' ? 1/6 : 1/3);
 const famOf = list => list.filter(shared).reduce((a,e)=>a+twdOf(e)*W(e,'嘉音'),0);
 const exchangedKRW = () => state.exchanges.reduce((a,x)=>a+(+x.krw||0),0);
 const exchangedTWD = () => state.exchanges.reduce((a,x)=>a+(+x.twd||0),0);
@@ -649,7 +653,10 @@ function flyHotel(){
 }
 const sharedCash = () => state.expenses.filter(e=>shared(e)&&isCash(e)).reduce((a,e)=>a+twdOf(e),0);
 const sharedCard = () => state.expenses.filter(e=>shared(e)&&!isCash(e)).reduce((a,e)=>a+twdOf(e),0);
-const mineCard = () => state.expenses.filter(e=>!shared(e)).reduce((a,e)=>a+twdOf(e),0);
+const mineCard = () => state.expenses.filter(e=>mine(e)&&!isCash(e)).reduce((a,e)=>a+twdOf(e),0);
+const mineCash = () => state.expenses.filter(e=>mine(e)&&isCash(e)).reduce((a,e)=>a+twdOf(e),0);
+const htTreat = () => state.expenses.filter(htAll).reduce((a,e)=>a+twdOf(e),0);
+const cardAllTWD = () => state.expenses.filter(e=>!isCash(e)).reduce((a,e)=>a+twdOf(e),0);
 const totalTWD = () => flyHotel().T + DEP + sharedCash() + sharedCard();
 
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -778,7 +785,7 @@ function listen(){
   unsubs.push(db.col('expenses').onSnapshot(snap=>{
     state.expenses = snap.docs.map(d=>{ const x=d.data()||{}; const cur = x.cur==='TWD' ? 'TWD' : 'KRW';
       return {id:d.id, stop:String(x.stop||''), cat: CAT[x.cat] ? x.cat : (CAT_ZH[x.cat]||'other'), cur, amt:num(x.amt),
-              own: cur==='TWD' && x.own==='zq' ? 'zq' : 'share', note:String(x.note||'').slice(0,60), ts:+x.ts||0}; })
+              own: x.own==='zq' ? 'zq' : (cur==='TWD' && x.own==='ht' ? 'ht' : 'share'), note:String(x.note||'').slice(0,60), ts:+x.ts||0}; })
       .filter(e=>isFinite(e.amt));
     saveLocal(); refresh(); mark('e',snap);
   }, onErr));
@@ -998,16 +1005,17 @@ const FAM_COLOR = {嘉音:'#3BA7E0', 冠儀:'#FF8A78', 姿綺:'#F2A93B', 黑鐵:
 const FAM_KIDS = {嘉音:'2 大 1 小', 冠儀:'1 大 2 小', 姿綺:'2 大', 黑鐵:'2 大'};
 function famSpend(){
   const fh = flyHotel();
-  const catSum = k => state.expenses.filter(e=>shared(e)&&e.cat===k).reduce((a,e)=>a+twdOf(e),0);
+  const catSum = k => state.expenses.filter(e=>e.own==='share'&&e.cat===k).reduce((a,e)=>a+twdOf(e),0);
   const car = DEP + catSum('car'), out = {};
   FAM.forEach(f=>{
     const ht = f==='黑鐵', r = [];
     r.push({e:'✈️', n:'機票', v: ht ? fh.flyHT : fh.flyH[f], h: ht ? '自己家全部＋三家另一半' : '自己機票的一半'});
     r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '住宿總額的一半' : '住宿總額÷2÷3'});
     r.push({e:'🚐', n:'包車費', v: car*(ht?1/2:1/6), h: ht ? '含訂金，出一半' : '含訂金，分 1/6'});
+    if(ht) r.push({e:'🎁', n:'黑鐵全付', v: htTreat(), h:'姿綺刷卡，黑鐵請客'});
     if(!ht){
       CATS.filter(c=>c.k!=='car').forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/3, h:'三家平分'}));
-      if(f==='姿綺') r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'自己買的，不分攤', mine:1});
+      if(f==='姿綺'){ r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'自己買的，不分攤', mine:1}); r.push({e:'🎀', n:'個人現金', v: mineCash(), h:'用萬能的韓幣，不分攤', mine:1}); }
     }
     out[f] = {rows:r, total: r.reduce((a,x)=>a+x.v,0)};
   });
@@ -1021,7 +1029,7 @@ function renderFamily(){
     </div>
     <div id="mLock2"></div>
     <div id="famWrap"></div>
-    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
+    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：標「黑鐵全付」的由黑鐵一個人出；機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由三家平分；韓幣都用換匯的平均匯率換成台幣。</div>
   `;
 }
 function refreshFamily(){
@@ -1094,7 +1102,7 @@ function renderMoney(){
     <div class="sec-title">🎀 姿綺個人花費 <span class="ko">개인 지출</span></div>
     <div class="card mine">
       <div class="row2" style="grid-template-columns:1fr">
-        <div><div class="k">個人刷卡總共（不用結算）</div><div class="v" id="pAll">NT$0</div></div>
+        <div><div class="k">個人花費總共（不用結算）</div><div class="v" id="pAll">NT$0</div><div class="small muted" id="pSplit"></div></div>
       </div>
     </div>
 
@@ -1114,7 +1122,7 @@ function expItemHtml(e){
   const title = e.note ? esc(e.note) : c.n;
   return `<div class="xi">
     <span class="e">${c.e}</span>
-    <span class="t"><span class="n">${title}${e.cur==='TWD'?'<span class="tag card">刷卡</span>':''}${e.own==='zq'?'<span class="tag zq">姿綺個人</span>':''}</span><span class="m">${c.n}・${e.cur==='KRW'?'韓幣現金':'姿綺刷卡'}</span></span>
+    <span class="t"><span class="n">${title}${e.cur==='TWD'?'<span class="tag card">刷卡</span>':''}${e.own==='zq'?'<span class="tag zq">姿綺個人</span>':''}${e.own==='ht'?'<span class="tag ht">黑鐵全付</span>':''}</span><span class="m">${c.n}・${e.cur==='KRW'?'韓幣現金':'姿綺刷卡'}</span></span>
     <span class="a">${main}${conv?`<small>${conv}</small>`:''}</span>
     <button class="del" data-act="del" data-id="${esc(e.id)}" aria-label="刪除">✕</button>
   </div>`;
@@ -1193,20 +1201,21 @@ function refreshMoney(){
     F3.map(f=>`<tr><td>${f}</td>
       <td><b>${NT(toHT[f])}</b><small>機票 ${fmt(fh.flyH[f])}<br>＋包車訂金 ${fmt(DEP/6)}</small></td>
       <td><b>${f==='姿綺'?'—':NT(toZQ[f])}</b><small>${f==='姿綺'?'自己那份已經付了':`房間 ${fmt(fh.roomH[f])}<br>＋現金 ${fmt(cashF[f])}<br>＋刷卡 ${fmt(cardF[f])}`}</small></td></tr>`).join('') +
-    `<tr class="ht"><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htToZQ)}</b><small>房間 ${fmt(fh.roomHT)}<br>＋包車現金 ${fmt(htCash)}${htCard>0.5?`<br>＋刷卡包車 ${fmt(htCard)}`:''}</small></td></tr>`;
+    `<tr class="ht"><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htToZQ)}</b><small>房間 ${fmt(fh.roomHT)}<br>＋包車現金 ${fmt(htCash)}${htCard>0.5?`<br>＋刷卡（含黑鐵全付）${fmt(htCard)}`:''}</small></td></tr>`;
   const net = htToZQ - toHT.姿綺;
   document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>包車費黑鐵出一半、三家各 1/6；其他花費三家各 1/3。沒花完的韓幣 ${KR(rem)} 是萬能的，留在姿綺家就好。`;
-  document.getElementById('pAll').textContent = NT(mineCard());
+  document.getElementById('pAll').textContent = NT(mineCard()+mineCash());
+  document.getElementById('pSplit').textContent = `刷卡 ${NT(mineCard())}・現金 ${NT(mineCash())}`;
   const exT = exchangedTWD(), remT = Math.max(0,rem)*rate();
   const back = F3.reduce((a,f)=>a+fh.flyH[f],0);
   document.getElementById('htBox').innerHTML = `<div style="font-size:15px;margin-bottom:4px">🧾 黑鐵的帳</div>
     <div class="daytot"><span>先付機票</span><b>${NT(FLY*10)}</b></div>
     <div class="daytot"><span>先付包車訂金</span><b>${NT(DEP)}</b></div>
-    <div class="daytot"><span>給姿綺（房間＋包車）</span><b>${NT(htToZQ)}</b></div>
+    <div class="daytot"><span>給姿綺（房間＋包車＋黑鐵全付）</span><b>${NT(htToZQ)}</b></div>
     <div class="daytot"><span>三家還的機票</span><b>− ${NT(back)}</b></div>
     <div class="daytot"><span>三家還的包車訂金</span><b>− ${NT(DEP/2)}</b></div>
     <div class="daytot"><span>黑鐵這趟總共出</span><b>${NT(FLY*10+DEP+htToZQ-back-DEP/2)}</b></div>`;
-  const cardAll = sharedCard() + mineCard(), zqIn = toZQ.嘉音 + toZQ.冠儀 + htToZQ;
+  const cardAll = cardAllTWD(), zqIn = toZQ.嘉音 + toZQ.冠儀 + htToZQ;
   document.getElementById('zqBox').innerHTML = `<div style="font-size:15px;margin-bottom:4px">🧾 姿綺家的帳</div>
     <div class="daytot"><span>先付住宿</span><b>${NT(ASTAR_T+LAND_T)}</b></div>
     <div class="daytot"><span>萬能拿出來換韓幣</span><b>${NT(exT)}</b></div>
@@ -1246,10 +1255,10 @@ function openForm(stopId){
         : `<div class="cats">${CATS.filter(c=>c.k!=='car').map(c=>`<button class="cat ${c.k===form.cat?'on':''}" data-act="cat" data-k="${c.k}"><span class="e">${c.e}</span>${c.n}</button>`).join('')}</div>`}
       <div class="flab">誰付的？</div>
       <div class="seg2"><button data-act="pay" data-v="cash" class="on">👛 韓幣現金</button><button data-act="pay" data-v="card">💳 姿綺刷卡</button></div>
-      <div id="fOwnBox" style="display:none">
+      ${isCar ? '' : `<div id="fOwnBox">
         <div class="flab">算誰的？</div>
-        <div class="seg2"><button data-act="own" data-v="share" class="on">🤝 大家分攤</button><button data-act="own" data-v="zq">🎀 姿綺個人</button></div>
-      </div>
+        <div class="seg2"><button data-act="own" data-v="share" class="on">🤝 大家分攤</button><button data-act="own" data-v="zq">🎀 姿綺個人</button><button data-act="own" data-v="ht" id="fOwnHt" style="display:none">🎁 黑鐵全付</button></div>
+      </div>`}
       <div class="frow">
         <span class="seg"><button class="on" tabindex="-1" id="fCur">₩</button></span>
         <input class="amt" id="fAmt" inputmode="decimal" placeholder="韓幣金額" autocomplete="off">
@@ -1283,7 +1292,8 @@ function updConv(){
   el.textContent = cash
     ? `≈ ${NT(n*rate())}` + (exchangedKRW()>0 ? `　存完韓幣現金剩 ${KR(remainKRW()-n)}` : '')
     : '';
-  if(!cash && form.own==='zq'){ sp.textContent = '🎀 姿綺個人花費，不用分攤'; return; }
+  if(form.own==='zq'){ sp.textContent = cash ? '🎀 姿綺個人，用萬能的韓幣，不用分攤' : '🎀 姿綺個人刷卡，不用分攤'; return; }
+  if(form.own==='ht'){ sp.textContent = '🎁 黑鐵全付，結算時黑鐵還給姿綺，三家不用出'; return; }
   const show = v => cash ? `${KR(v)}（≈${NT(v*rate())}）` : NT(v);
   sp.textContent = form.cat==='car'
     ? `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}`
@@ -1297,7 +1307,7 @@ function saveForm(){
   if(n>100000000){ err.textContent = '這個金額好像太大了 😳'; return; }
   const note = document.getElementById('fNote').value.trim().slice(0,60);
   const cash = form.pay==='cash';
-  const obj = {stop:form.stop, cat:form.cat, cur: cash?'KRW':'TWD', amt: Math.round(n*100)/100, own: cash?'share':form.own, note};
+  const obj = {stop:form.stop, cat:form.cat, cur: cash?'KRW':'TWD', amt: Math.round(n*100)/100, own: (cash && form.own==='ht') ? 'share' : form.own, note};
   const after = remainKRW() - (cash ? obj.amt : 0);
   closeForm();
   addExpense(obj);
@@ -1362,10 +1372,10 @@ document.addEventListener('click', ev=>{
     t.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b===t));
     if(act==='pay'){
       const card = form.pay==='card';
-      document.getElementById('fOwnBox').style.display = card ? '' : 'none';
+      const hb = document.getElementById('fOwnHt'); if(hb) hb.style.display = card ? '' : 'none';
       document.getElementById('fCur').textContent = card ? 'NT$' : '₩';
       document.getElementById('fAmt').placeholder = card ? '台幣金額（看刷卡通知）' : '韓幣金額';
-      if(!card){ form.own='share'; document.querySelectorAll('#fOwnBox button').forEach(b=>b.classList.toggle('on', b.dataset.v==='share')); }
+      if(!card && form.own==='ht'){ form.own='share'; document.querySelectorAll('#fOwnBox button').forEach(b=>b.classList.toggle('on', b.dataset.v==='share')); }
     }
     updConv();
   }
