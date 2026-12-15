@@ -631,8 +631,9 @@ const twdOf = e => e.cur==='TWD' ? e.amt : e.amt*rate();
 const shared = e => e.own!=='zq';           // 大家的花費（含黑鐵全付），不含姿綺個人
 const mine = e => e.own==='zq';               // 姿綺個人
 const htAll = e => e.own==='ht';              // 姿綺刷卡、黑鐵全付
-/* 分攤比例：包車費黑鐵出一半、三家各 1/6；其他共同花費（吃飯、門票、購物、其他）四家各 1/4；黑鐵全付由黑鐵出 */
-const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : e.cat==='car' ? (f==='黑鐵' ? 0.5 : 1/6) : 1/4;
+/* 分攤比例：包車費、門票黑鐵出一半、三家各 1/6；其他共同花費（吃飯、購物、其他）四家各 1/4；黑鐵全付由黑鐵出 */
+const HALF_CATS = ['car','ticket'];
+const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : HALF_CATS.includes(e.cat) ? (f==='黑鐵' ? 0.5 : 1/6) : 1/4;
 const famOf = list => list.filter(shared).reduce((a,e)=>a+twdOf(e)*W(e,'嘉音'),0);
 const exchangedKRW = () => state.exchanges.reduce((a,x)=>a+(+x.krw||0),0);
 const exchangedTWD = () => state.exchanges.reduce((a,x)=>a+(+x.twd||0),0);
@@ -1013,7 +1014,8 @@ function famSpend(){
     r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '住宿總額的一半' : '住宿總額÷2÷3'});
     r.push({e:'🚐', n:'包車費', v: car*(ht?1/2:1/6), h: ht ? '出一半' : '分 1/6'});
     if(ht) r.push({e:'🎁', n:'黑鐵全付', v: htTreat(), h:'姿綺刷卡，黑鐵請客'});
-    CATS.filter(c=>c.k!=='car').forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/4, h:'四家平分'}));
+    r.push({e:'🎟️', n:'門票', v: catSum('ticket')*(ht?1/2:1/6), h: ht ? '出一半' : '分 1/6'});
+    CATS.filter(c=>!HALF_CATS.includes(c.k)).forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/4, h:'四家平分'}));
     if(!ht){
       if(f==='姿綺'){ r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'自己買的，不分攤', mine:1}); r.push({e:'🎀', n:'個人現金', v: mineCash(), h:'用萬能的韓幣，不分攤', mine:1}); }
     }
@@ -1029,7 +1031,7 @@ function renderFamily(){
     </div>
     <div id="mLock2"></div>
     <div id="famWrap"></div>
-    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：標「黑鐵全付」的由黑鐵一個人出；機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費黑鐵出一半，三家各 1/6；吃飯、門票、購物、其他由四家平分（黑鐵也算）；韓幣都用換匯的平均匯率換成台幣。</div>
+    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：標「黑鐵全付」的由黑鐵一個人出；機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費和門票黑鐵出一半，三家各 1/6；吃飯、購物、其他由四家平分（黑鐵也算）；韓幣都用換匯的平均匯率換成台幣。</div>
   `;
 }
 function refreshFamily(){
@@ -1091,7 +1093,7 @@ function renderMoney(){
 
     <div class="sec-title">🤝 最後結算 <span class="ko">정산</span></div>
     <div class="card">
-      <div class="small muted">包車費黑鐵出一半，另一半三家平分；吃飯、門票、購物這些共同花費四家平分，黑鐵也算一份。錢是誰先付的就還給誰：機票、包車訂金是黑鐵先付的，還給黑鐵；住宿、韓幣現金（萬能出的）和姿綺刷卡，還給姿綺。</div>
+      <div class="small muted">包車費和門票黑鐵出一半，另一半三家平分；吃飯、購物這些共同花費四家平分，黑鐵也算一份。錢是誰先付的就還給誰：機票、包車訂金是黑鐵先付的，還給黑鐵；住宿、韓幣現金（萬能出的）和姿綺刷卡，還給姿綺。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl set" id="setTbl"></table></div>
       <div class="hint" id="setNote"></div>
       <div class="xform" id="htBox" style="margin-top:12px"></div>
@@ -1202,7 +1204,7 @@ function refreshMoney(){
       <td><b>${f==='姿綺'?'—':NT(toZQ[f])}</b><small>${f==='姿綺'?'自己那份已經付了':`房間 ${fmt(fh.roomH[f])}<br>＋現金 ${fmt(cashF[f])}<br>＋刷卡 ${fmt(cardF[f])}`}</small></td></tr>`).join('') +
     `<tr class="ht"><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htToZQ)}</b><small>房間 ${fmt(fh.roomHT)}<br>＋現金分攤 ${fmt(htCash)}${htCard>0.5?`<br>＋刷卡分攤（含黑鐵全付）${fmt(htCard)}`:''}</small></td></tr>`;
   const net = htToZQ - toHT.姿綺;
-  document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>包車費黑鐵出一半、三家各 1/6；其他花費四家各 1/4。沒花完的韓幣 ${KR(rem)} 是萬能的，留在姿綺家就好。`;
+  document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>包車費和門票黑鐵出一半、三家各 1/6；其他花費四家各 1/4。沒花完的韓幣 ${KR(rem)} 是萬能的，留在姿綺家就好。`;
   document.getElementById('pAll').textContent = NT(mineCard()+mineCash());
   document.getElementById('pSplit').textContent = `刷卡 ${NT(mineCard())}・現金 ${NT(mineCash())}`;
   const exT = exchangedTWD(), remT = Math.max(0,rem)*rate();
@@ -1292,7 +1294,7 @@ function updConv(){
   if(form.own==='zq'){ sp.textContent = cash ? '🎀 姿綺個人，用萬能的韓幣，不用分攤' : '🎀 姿綺個人刷卡，不用分攤'; return; }
   if(form.own==='ht'){ sp.textContent = '🎁 黑鐵全付，結算時黑鐵還給姿綺，三家不用出'; return; }
   const show = v => cash ? `${KR(v)}（≈${NT(v*rate())}）` : NT(v);
-  sp.textContent = form.cat==='car'
+  sp.textContent = HALF_CATS.includes(form.cat)
     ? `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}`
     : `👉 黑鐵、嘉音、冠儀、姿綺各 ${show(n/4)}`;
 }
