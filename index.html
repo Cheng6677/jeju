@@ -631,9 +631,8 @@ const twdOf = e => e.cur==='TWD' ? e.amt : e.amt*rate();
 const shared = e => e.own!=='zq';           // 大家的花費（含黑鐵全付），不含姿綺個人
 const mine = e => e.own==='zq';               // 姿綺個人
 const htAll = e => e.own==='ht';              // 姿綺刷卡、黑鐵全付
-/* 分攤比例：包車費、門票黑鐵出一半、三家各 1/6；其他共同花費（吃飯、購物、其他）四家各 1/4；黑鐵全付由黑鐵出 */
-const HALF_CATS = ['car','ticket'];
-const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : HALF_CATS.includes(e.cat) ? (f==='黑鐵' ? 0.5 : 1/6) : 1/4;
+/* 分攤比例：機票以外的所有共同花費，黑鐵出一半、三家各 1/6；黑鐵全付由黑鐵出 */
+const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : (f==='黑鐵' ? 0.5 : 1/6);
 const famOf = list => list.filter(shared).reduce((a,e)=>a+twdOf(e)*W(e,'嘉音'),0);
 const exchangedKRW = () => state.exchanges.reduce((a,x)=>a+(+x.krw||0),0);
 const exchangedTWD = () => state.exchanges.reduce((a,x)=>a+(+x.twd||0),0);
@@ -1007,18 +1006,14 @@ const FAM_KIDS = {嘉音:'2 大 1 小', 冠儀:'1 大 2 小', 姿綺:'2 大', �
 function famSpend(){
   const fh = flyHotel();
   const catSum = k => state.expenses.filter(e=>e.own==='share'&&e.cat===k).reduce((a,e)=>a+twdOf(e),0);
-  const car = DEP + catSum('car'), out = {};
+  const out = {};
   FAM.forEach(f=>{
-    const ht = f==='黑鐵', r = [];
+    const ht = f==='黑鐵', r = [], k = ht ? 1/2 : 1/6;
     r.push({e:'✈️', n:'機票', v: ht ? fh.flyHT : fh.flyH[f], h: ht ? '自己家全部＋三家另一半' : '自己機票的一半'});
-    r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '住宿總額的一半' : '住宿總額÷2÷3'});
-    r.push({e:'🚐', n:'包車費', v: car*(ht?1/2:1/6), h: ht ? '出一半' : '分 1/6'});
-    if(ht) r.push({e:'🎁', n:'黑鐵全付', v: htTreat(), h:'姿綺刷卡，黑鐵請客'});
-    r.push({e:'🎟️', n:'門票', v: catSum('ticket')*(ht?1/2:1/6), h: ht ? '出一半' : '分 1/6'});
-    CATS.filter(c=>!HALF_CATS.includes(c.k)).forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)/4, h:'四家平分'}));
-    if(!ht){
-      if(f==='姿綺'){ r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'自己買的，不分攤', mine:1}); r.push({e:'🎀', n:'個人現金', v: mineCash(), h:'用萬能的韓幣，不分攤', mine:1}); }
-    }
+    r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '÷2' : '÷2÷3'});
+    CATS.forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)*k, h: ht ? '÷2' : '÷2÷3'}));
+    if(ht) r.push({e:'🎁', n:'黑鐵全付', v: htTreat(), h:'黑鐵請客'});
+    if(f==='姿綺'){ r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'不分攤', mine:1}); r.push({e:'🎀', n:'個人現金', v: mineCash(), h:'不分攤', mine:1}); }
     out[f] = {rows:r, total: r.reduce((a,x)=>a+x.v,0)};
   });
   return out;
@@ -1031,7 +1026,7 @@ function renderFamily(){
     </div>
     <div id="mLock2"></div>
     <div id="famWrap"></div>
-    <div class="hint" style="margin:6px 4px 0">📝 怎麼算的：標「黑鐵全付」的由黑鐵一個人出；機票是自己那份的一半（另一半黑鐵出）；住宿是總額除以 2 再除以 3；包車費和門票黑鐵出一半，三家各 1/6；吃飯、購物、其他由四家平分（黑鐵也算）；韓幣都用換匯的平均匯率換成台幣。</div>
+    <div class="hint" style="margin:6px 4px 0">📝 機票：自己機票的一半。其他所有花費：總額 ÷2 黑鐵出，另一半三家平分（÷2÷3）。姿綺個人和黑鐵全付由自己出。</div>
   `;
 }
 function refreshFamily(){
@@ -1061,10 +1056,9 @@ function renderMoney(){
     <div class="sec-title">✈️ 機票＋住宿 <span class="ko">항공권・숙소</span></div>
     <div class="card">
       <div class="small muted">機票黑鐵先付 ${fmt(FLY*10)}，住宿姿綺先付 ${fmt(ASTAR_T+LAND_T)}（阿斯塔爾 ${fmt(ASTAR_T)}＋藍鼎 ${fmt(LAND_T)}）。</div>
-      <div class="hint" style="color:var(--ink);font-size:14px">👉 算法<br>✈️ <b>機票</b>：每家自己的機票除以 2，這一半還給黑鐵。黑鐵出自己家的全部，再補上三家的另一半。<br>🏨 <b>住宿</b>：不分房型，兩間飯店總額 ${fmt(ASTAR_T+LAND_T)} 除以 2 由黑鐵出，另一半三家平分，每家 ${fmt((ASTAR_T+LAND_T)/6)}，還給姿綺。</div>
+      <div class="hint" style="color:var(--ink);font-size:14px">✈️ <b>機票</b>：自己家的機票 ÷2<br>🏨 <b>住宿</b>：總額 ÷2 黑鐵出，另一半 ÷3</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl" id="flyTbl"></table></div>
       <div class="hint">機票每人 ${fmt(FLY)}，大人小孩一樣價。</div>
-      <div class="hint" style="margin-top:10px">🚐 包車訂金 NT$5,000 司機會直接退還給黑鐵，所以不算進花費。</div>
     </div>
 
     <div class="sec-title">👛 韓幣現金 <span class="ko">원화 지갑</span></div>
@@ -1093,7 +1087,7 @@ function renderMoney(){
 
     <div class="sec-title">🤝 最後結算 <span class="ko">정산</span></div>
     <div class="card">
-      <div class="small muted">包車費和門票黑鐵出一半，另一半三家平分；吃飯、購物這些共同花費四家平分，黑鐵也算一份。錢是誰先付的就還給誰：機票、包車訂金是黑鐵先付的，還給黑鐵；住宿、韓幣現金（萬能出的）和姿綺刷卡，還給姿綺。</div>
+      <div class="small muted">機票以外的所有花費：黑鐵出一半，另一半三家平分（÷2÷3）。錢是誰先付的就還給誰：機票還黑鐵；住宿、韓幣現金、姿綺刷卡還姿綺。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl set" id="setTbl"></table></div>
       <div class="hint" id="setNote"></div>
       <div class="xform" id="htBox" style="margin-top:12px"></div>
@@ -1204,7 +1198,7 @@ function refreshMoney(){
       <td><b>${f==='姿綺'?'—':NT(toZQ[f])}</b><small>${f==='姿綺'?'自己那份已經付了':`房間 ${fmt(fh.roomH[f])}<br>＋現金 ${fmt(cashF[f])}<br>＋刷卡 ${fmt(cardF[f])}`}</small></td></tr>`).join('') +
     `<tr class="ht"><td>黑鐵</td><td><b>—</b></td><td><b>${NT(htToZQ)}</b><small>房間 ${fmt(fh.roomHT)}<br>＋現金分攤 ${fmt(htCash)}${htCard>0.5?`<br>＋刷卡分攤（含黑鐵全付）${fmt(htCard)}`:''}</small></td></tr>`;
   const net = htToZQ - toHT.姿綺;
-  document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>包車費和門票黑鐵出一半、三家各 1/6；其他花費四家各 1/4。沒花完的韓幣 ${KR(rem)} 是萬能的，留在姿綺家就好。`;
+  document.getElementById('setNote').innerHTML = `黑鐵和姿綺之間可以互相抵掉：${net>=0 ? `黑鐵再給姿綺 <b>${NT(net)}</b>` : `姿綺再給黑鐵 <b>${NT(-net)}</b>`} 就好。<br>沒花完的韓幣 ${KR(rem)} 是萬能的，留在姿綺家就好。`;
   document.getElementById('pAll').textContent = NT(mineCard()+mineCash());
   document.getElementById('pSplit').textContent = `刷卡 ${NT(mineCard())}・現金 ${NT(mineCash())}`;
   const exT = exchangedTWD(), remT = Math.max(0,rem)*rate();
@@ -1294,9 +1288,7 @@ function updConv(){
   if(form.own==='zq'){ sp.textContent = cash ? '🎀 姿綺個人，用萬能的韓幣，不用分攤' : '🎀 姿綺個人刷卡，不用分攤'; return; }
   if(form.own==='ht'){ sp.textContent = '🎁 黑鐵全付，結算時黑鐵還給姿綺，三家不用出'; return; }
   const show = v => cash ? `${KR(v)}（≈${NT(v*rate())}）` : NT(v);
-  sp.textContent = HALF_CATS.includes(form.cat)
-    ? `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}`
-    : `👉 黑鐵、嘉音、冠儀、姿綺各 ${show(n/4)}`;
+  sp.textContent = `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}`;
 }
 function saveForm(){
   if(!form) return;
@@ -1323,7 +1315,7 @@ function openRecon(stopId){
   wrap.querySelector('.xslot').innerHTML = `
     <div class="xform" id="xform">
       <div style="font-size:15px">💰 晚上數一下錢包</div>
-      <div class="hint">帳上應該剩 <b>${KR(remainKRW())}</b>。輸入錢包裡實際剩多少，少掉的部分會自動記成「沒記到的零星花費」，四家平分。</div>
+      <div class="hint">帳上應該剩 <b>${KR(remainKRW())}</b>。輸入錢包裡實際剩多少，少掉的部分會自動記成「沒記到的零星花費」，黑鐵出一半，三家平分另一半。</div>
       <div class="frow"><span class="seg"><button class="on" tabindex="-1">₩</button></span><input class="amt" id="rAmt" inputmode="numeric" placeholder="錢包實際剩多少韓幣" autocomplete="off"></div>
       <div class="split" id="rDiff"></div>
       <div class="ferr" id="rErr"></div>
@@ -1334,7 +1326,7 @@ function openRecon(stopId){
     const v = parseAmt(inp.value), d = document.getElementById('rDiff');
     if(!(v>=0) || inp.value===''){ d.textContent=''; return; }
     const diff = remainKRW() - v;
-    d.textContent = diff>0 ? `👉 會記一筆 ${KR(diff)}（≈${NT(diff*rate())}），四家各 ${KR(diff/4)}`
+    d.textContent = diff>0 ? `👉 會記一筆 ${KR(diff)}（≈${NT(diff*rate())}），黑鐵 ${KR(diff/2)}，三家各 ${KR(diff/6)}`
       : diff<0 ? `錢包比帳上多 ${KR(-diff)}，可能有一筆記重複或記錯，先檢查一下` : '剛好對上，太厲害了 ✨';
   });
   setTimeout(()=>inp.focus({preventScroll:true}), 30);
