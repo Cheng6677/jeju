@@ -394,9 +394,9 @@ body.ro .astarform{display:none !important}
   <div class="box">
     <button class="x" data-act="lclose" aria-label="關閉">✕</button>
     <h3 id="lmTitle">🔐 登入</h3>
-    <div class="small muted">登入後就能看到大家即時記的帳。只有姿綺和于庭的信箱可以記帳。</div>
+    <div class="small muted">只有姿綺和于庭的信箱可以登入記帳，其他人不用登入就能看。</div>
     <div class="hint" id="inapp" style="display:none;margin:8px 0;color:#C0392B">⚠️ 你現在是在 LINE / FB 裡面打開的，Google 登入會失敗。請改用下面的「信箱＋密碼」，或點右上角選「用瀏覽器開啟」。</div>
-    <div class="hint" style="margin:8px 0">👀 只是要看帳的人：直接在下面輸入任何信箱、自己設一個密碼，按「第一次用，註冊」就好，不用收驗證信。</div>
+    <div class="hint" id="viewHint" style="margin:8px 0">👀 只是要看帳的人：直接在下面輸入任何信箱、自己設一個密碼，按「第一次用，註冊」就好，不用收驗證信。</div>
     <button class="gbtn" data-act="glogin">用 Google 帳號登入</button>
     <div class="or">── 或用信箱＋密碼（最穩，手機推薦） ──</div>
     <input id="lEmail" type="email" autocomplete="email" placeholder="信箱">
@@ -710,6 +710,7 @@ async function saveMeta(name, body){
 /* =========================================================
    Firebase connection + login
    ========================================================= */
+let readLocked = false; // 沒登入又被 Firebase 擋住讀取時才是 true
 let canWrite = false, currentUser = null, A = null, auth = null;
 const isAllowed = u => !!(u && u.email && ALLOWED.includes(u.email.toLowerCase()));
 function setSync(s){
@@ -723,7 +724,7 @@ function renderAuth(){
   document.body.classList.toggle('ro', mode==='db' && !canWrite);
   if(mode!=='db'){ el.innerHTML=''; return; }
   if(!currentUser){
-    el.innerHTML = `<button class="lg" data-act="login">🔐 登入看即時記帳</button><div class="small muted" style="margin-top:4px">不登入也可以看行程</div>`;
+    el.innerHTML = `<button class="lg" data-act="login">✏️ 記帳的人登入</button><div class="small muted" style="margin-top:4px">${readLocked ? '登入後就能看到大家記的帳' : '不用登入就能看行程和帳'}</div>`;
   }else if(canWrite){
     el.innerHTML = `<span class="who">✅ ${esc(currentUser.email)} 可以記帳</span><button class="out" data-act="logout">登出</button>`;
   }else if(isAllowed(currentUser)){
@@ -733,7 +734,7 @@ function renderAuth(){
   }
 }
 const IN_APP = /Line\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|; wv\)/i.test(navigator.userAgent);
-function openLogin(){ document.getElementById('inapp').style.display = IN_APP ? 'block' : 'none'; document.getElementById('lErr').textContent=''; document.getElementById('lmodal').classList.add('on'); }
+function openLogin(){ document.getElementById('inapp').style.display = IN_APP ? 'block' : 'none'; document.getElementById('viewHint').style.display = readLocked ? 'block' : 'none'; document.getElementById('lErr').textContent=''; document.getElementById('lmodal').classList.add('on'); }
 function closeLogin(){ document.getElementById('lmodal').classList.remove('on'); }
 const AUTH_MSG = {
   'auth/invalid-email':'信箱格式不對', 'auth/missing-password':'請輸入密碼', 'auth/weak-password':'密碼至少要 6 個字',
@@ -786,12 +787,14 @@ function applyUser(user){
 }
 function listen(){
   unsubs.forEach(u=>u()); unsubs=[];
-  if(!currentUser){ state.expenses=[]; state.exchanges=[]; state.todo={}; state.set={}; refresh(); setSync('locked'); return; }
+  readLocked = false;
   setSync('loading');
   const got = {e:false,x:false,t:false,s:false};
   const timer = setTimeout(()=>{ if(!(got.e&&got.x&&got.t&&got.s)) setSync('slow'); }, 10000);
   const mark = (k,snap)=>{ if(!snap.metadata.fromCache){ got[k]=true; if(got.e&&got.x&&got.t&&got.s){ clearTimeout(timer); setSync('ok'); } } };
-  const onErr = ()=>{ clearTimeout(timer); setSync('off'); };
+  const onErr = e=>{ clearTimeout(timer);
+    if(!currentUser && e && e.code==='permission-denied'){ readLocked = true; state.expenses=[]; state.exchanges=[]; state.todo={}; state.set={}; renderAuth(); refresh(); setSync('locked'); }
+    else setSync('off'); };
   const num = v => (typeof v==='number' && isFinite(v)) ? v : NaN;
   unsubs.push(db.col('expenses').onSnapshot(snap=>{
     state.expenses = snap.docs.map(d=>{ const x=d.data()||{}; const cur = x.cur==='TWD' ? 'TWD' : 'KRW';
@@ -1041,7 +1044,7 @@ function renderFamily(){
 }
 function refreshFamily(){
   const sp = famSpend(), F3 = ['嘉音','冠儀','姿綺'];
-  document.getElementById('mLock2').innerHTML = (mode==='db' && !currentUser)
+  document.getElementById('mLock2').innerHTML = readLocked
     ? `<div class="card locknote">🔐 登入之後才看得到旅行中的花費，現在只算了機票和住宿<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
   document.getElementById('famWrap').innerHTML = [...F3,'黑鐵'].map(f=>{
     const d = sp[f], mx = Math.max(1, ...d.rows.map(x=>x.v));
@@ -1150,7 +1153,7 @@ function refresh(){
   document.querySelectorAll('[data-ssum]').forEach(el=>{
     const n = state.expenses.filter(e=>e.stop===el.dataset.ssum).length;
     const pf = famOf(state.expenses.filter(e=>e.stop===el.dataset.ssum));
-    el.textContent = n ? `${n} 筆・${NT(sumStop(el.dataset.ssum))}${pf>0?`・每家 ${NT(pf)}`:''}` : (mode==='db'&&!currentUser ? '登入後看記帳' : '還沒記帳');
+    el.textContent = n ? `${n} 筆・${NT(sumStop(el.dataset.ssum))}${pf>0?`・每家 ${NT(pf)}`:''}` : (readLocked ? '登入後看記帳' : '還沒記帳');
   });
   document.querySelectorAll('[data-dsum]').forEach(el=>{ const v=sumDay(el.dataset.dsum), pf=famOf(state.expenses.filter(e=>STOP_DAY[e.stop]===el.dataset.dsum)); el.textContent = NT(v) + (pf>0 ? `（每家 ${NT(pf)}）` : ''); });
 
@@ -1167,7 +1170,7 @@ function refreshMoney(){
   const fh = flyHotel(), sC = sharedCash(), sD = sharedCard();
   document.getElementById('mTotal').textContent = NT(fh.T + DEP + sC + sD);
   document.getElementById('mTotalSub').innerHTML = `機票＋住宿 ${NT(fh.T)} ＋ 韓幣現金 ${NT(sC)} ＋ 姿綺刷卡 ${NT(sD)}<br>不含姿綺個人花費`;
-  document.getElementById('mLock').innerHTML = (mode==='db' && !currentUser)
+  document.getElementById('mLock').innerHTML = readLocked
     ? `<div class="card locknote">🔐 登入之後才看得到大家即時記的帳<div style="margin-top:8px"><button class="addbtn" data-act="login">登入</button></div></div>` : '';
 
   const H = ASTAR_T + LAND_T;
@@ -1248,7 +1251,7 @@ function refreshMoney(){
     return `<details class="mday"><summary><span>${d.n}</span><b>${items.length} 筆・${NT(tot)}</b></summary><div class="xlist">${
       items.map(e=>{ const st = STOP_BY_ID[e.stop]; return expItemHtml(e).replace('<span class="m">', `<span class="m">${esc(st ? st.name : '')}・`); }).join('')}</div></details>`;
   }).join('');
-  document.getElementById('mList').innerHTML = lists || `<div class="small muted">${mode==='db'&&!currentUser ? '登入後就能看到每一筆' : '還沒記帳'}</div>`;
+  document.getElementById('mList').innerHTML = lists || `<div class="small muted">${readLocked ? '登入後就能看到每一筆' : '還沒記帳'}</div>`;
 }
 
 /* =========================================================
