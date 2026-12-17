@@ -631,8 +631,8 @@ const twdOf = e => e.cur==='TWD' ? e.amt : e.amt*rate();
 const shared = e => e.own!=='zq';           // 大家的花費（含黑鐵全付），不含姿綺個人
 const mine = e => e.own==='zq';               // 姿綺個人
 const htAll = e => e.own==='ht';              // 姿綺刷卡、黑鐵全付
-/* 分攤比例：機票以外的所有共同花費，黑鐵出一半、三家各 1/6；黑鐵全付由黑鐵出 */
-const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : (f==='黑鐵' ? 0.5 : 1/6);
+/* 分攤比例：包車費黑鐵出一半、三家各 1/6；吃飯、門票、購物、其他四家各 1/4；黑鐵全付由黑鐵出 */
+const W = (e,f) => e.own==='ht' ? (f==='黑鐵' ? 1 : 0) : e.cat==='car' ? (f==='黑鐵' ? 0.5 : 1/6) : 1/4;
 const famOf = list => list.filter(shared).reduce((a,e)=>a+twdOf(e)*W(e,'嘉音'),0);
 const exchangedKRW = () => state.exchanges.reduce((a,x)=>a+(+x.krw||0),0);
 const exchangedTWD = () => state.exchanges.reduce((a,x)=>a+(+x.twd||0),0);
@@ -1011,7 +1011,7 @@ function famSpend(){
     const ht = f==='黑鐵', r = [], k = ht ? 1/2 : 1/6;
     r.push({e:'✈️', n:'機票', v: ht ? fh.flyHT : fh.flyH[f], h: ht ? '自己家全部＋三家另一半' : '自己機票的一半'});
     r.push({e:'🏨', n:'住宿', v: ht ? fh.roomHT : fh.roomH[f], h: ht ? '÷2' : '÷2÷3'});
-    CATS.forEach(c=>r.push({e:c.e, n:c.n, v: catSum(c.k)*k, h: ht ? '÷2' : '÷2÷3'}));
+    CATS.forEach(c=>{ const car = c.k==='car'; r.push({e:c.e, n:c.n, v: catSum(c.k)*(car ? k : 1/4), h: car ? (ht ? '÷2' : '÷2÷3') : '÷4'}); });
     if(ht) r.push({e:'🎁', n:'黑鐵全付', v: htTreat(), h:'黑鐵請客'});
     if(f==='姿綺'){ r.push({e:'🎀', n:'個人刷卡', v: mineCard(), h:'不分攤', mine:1}); r.push({e:'🎀', n:'個人現金', v: mineCash(), h:'不分攤', mine:1}); }
     out[f] = {rows:r, total: r.reduce((a,x)=>a+x.v,0)};
@@ -1026,7 +1026,7 @@ function renderFamily(){
     </div>
     <div id="mLock2"></div>
     <div id="famWrap"></div>
-    <div class="hint" style="margin:6px 4px 0">📝 機票：自己機票的一半。其他所有花費：總額 ÷2 黑鐵出，另一半三家平分（÷2÷3）。姿綺個人和黑鐵全付由自己出。</div>
+    <div class="hint" style="margin:6px 4px 0">📝 機票：自己機票的一半。住宿、包車：÷2 黑鐵出，另一半三家平分（÷2÷3）。吃飯、門票、購物、其他：四家平分（÷4）。姿綺個人和黑鐵全付由自己出。</div>
   `;
 }
 function refreshFamily(){
@@ -1087,7 +1087,7 @@ function renderMoney(){
 
     <div class="sec-title">🤝 最後結算 <span class="ko">정산</span></div>
     <div class="card">
-      <div class="small muted">機票以外的所有花費：黑鐵出一半，另一半三家平分（÷2÷3）。錢是誰先付的就還給誰：機票還黑鐵；住宿、韓幣現金、姿綺刷卡還姿綺。</div>
+      <div class="small muted">住宿、包車：黑鐵出一半，另一半三家平分（÷2÷3）。吃飯、門票、購物、其他：四家平分（÷4）。錢是誰先付的就還給誰：機票還黑鐵；住宿、韓幣現金、姿綺刷卡還姿綺。</div>
       <div style="overflow-x:auto;margin-top:8px"><table class="tbl set" id="setTbl"></table></div>
       <div class="hint" id="setNote"></div>
       <div class="xform" id="htBox" style="margin-top:12px"></div>
@@ -1288,7 +1288,7 @@ function updConv(){
   if(form.own==='zq'){ sp.textContent = cash ? '🎀 姿綺個人，用萬能的韓幣，不用分攤' : '🎀 姿綺個人刷卡，不用分攤'; return; }
   if(form.own==='ht'){ sp.textContent = '🎁 黑鐵全付，結算時黑鐵還給姿綺，三家不用出'; return; }
   const show = v => cash ? `${KR(v)}（≈${NT(v*rate())}）` : NT(v);
-  sp.textContent = `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}`;
+  sp.textContent = form.cat==='car' ? `👉 黑鐵 ${show(n/2)}，嘉音、冠儀、姿綺各 ${show(n/6)}` : `👉 四家各 ${show(n/4)}`;
 }
 function saveForm(){
   if(!form) return;
@@ -1315,7 +1315,7 @@ function openRecon(stopId){
   wrap.querySelector('.xslot').innerHTML = `
     <div class="xform" id="xform">
       <div style="font-size:15px">💰 晚上數一下錢包</div>
-      <div class="hint">帳上應該剩 <b>${KR(remainKRW())}</b>。輸入錢包裡實際剩多少，少掉的部分會自動記成「沒記到的零星花費」，黑鐵出一半，三家平分另一半。</div>
+      <div class="hint">帳上應該剩 <b>${KR(remainKRW())}</b>。輸入錢包裡實際剩多少，少掉的部分會自動記成「沒記到的零星花費」，四家平分。</div>
       <div class="frow"><span class="seg"><button class="on" tabindex="-1">₩</button></span><input class="amt" id="rAmt" inputmode="numeric" placeholder="錢包實際剩多少韓幣" autocomplete="off"></div>
       <div class="split" id="rDiff"></div>
       <div class="ferr" id="rErr"></div>
@@ -1326,7 +1326,7 @@ function openRecon(stopId){
     const v = parseAmt(inp.value), d = document.getElementById('rDiff');
     if(!(v>=0) || inp.value===''){ d.textContent=''; return; }
     const diff = remainKRW() - v;
-    d.textContent = diff>0 ? `👉 會記一筆 ${KR(diff)}（≈${NT(diff*rate())}），黑鐵 ${KR(diff/2)}，三家各 ${KR(diff/6)}`
+    d.textContent = diff>0 ? `👉 會記一筆 ${KR(diff)}（≈${NT(diff*rate())}），四家各 ${KR(diff/4)}`
       : diff<0 ? `錢包比帳上多 ${KR(-diff)}，可能有一筆記重複或記錯，先檢查一下` : '剛好對上，太厲害了 ✨';
   });
   setTimeout(()=>inp.focus({preventScroll:true}), 30);
