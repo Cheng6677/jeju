@@ -101,6 +101,13 @@ main{padding:16px 0 40px}
 .xwrap{margin-top:12px;border-top:2px dashed var(--line);padding-top:10px}
 .xlist .xi{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dotted var(--line);font-size:14px}
 .xlist .xi:last-child{border-bottom:none}
+.mday{border-bottom:1px dashed var(--line);padding:4px 0}
+.mday:last-child{border-bottom:none}
+.mday summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding:8px 2px;font-size:15px;list-style:none}
+.mday summary::-webkit-details-marker{display:none}
+.mday summary span::before{content:'▸ ';color:var(--muted)}
+.mday[open] summary span::before{content:'▾ '}
+.mday .xlist{padding:0 2px 6px}
 .xi .e{font-size:18px}
 .xi .t{flex:1;min-width:0}
 .xi .t .n{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -388,8 +395,10 @@ body.ro .astarform{display:none !important}
     <button class="x" data-act="lclose" aria-label="關閉">✕</button>
     <h3 id="lmTitle">🔐 登入</h3>
     <div class="small muted">登入後就能看到大家即時記的帳。只有姿綺和于庭的信箱可以記帳。</div>
+    <div class="hint" id="inapp" style="display:none;margin:8px 0;color:#C0392B">⚠️ 你現在是在 LINE / FB 裡面打開的，Google 登入會失敗。請改用下面的「信箱＋密碼」，或點右上角選「用瀏覽器開啟」。</div>
+    <div class="hint" style="margin:8px 0">👀 只是要看帳的人：直接在下面輸入任何信箱、自己設一個密碼，按「第一次用，註冊」就好，不用收驗證信。</div>
     <button class="gbtn" data-act="glogin">用 Google 帳號登入</button>
-    <div class="or">── 或用信箱＋密碼（Yahoo 信箱用這個） ──</div>
+    <div class="or">── 或用信箱＋密碼（最穩，手機推薦） ──</div>
     <input id="lEmail" type="email" autocomplete="email" placeholder="信箱">
     <input id="lPw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）">
     <div class="ferr" id="lErr"></div>
@@ -723,7 +732,8 @@ function renderAuth(){
     el.innerHTML = `<span class="who">👀 ${esc(currentUser.email)} 可以看</span><button class="out" data-act="logout">登出</button>`;
   }
 }
-function openLogin(){ document.getElementById('lErr').textContent=''; document.getElementById('lmodal').classList.add('on'); }
+const IN_APP = /Line\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|; wv\)/i.test(navigator.userAgent);
+function openLogin(){ document.getElementById('inapp').style.display = IN_APP ? 'block' : 'none'; document.getElementById('lErr').textContent=''; document.getElementById('lmodal').classList.add('on'); }
 function closeLogin(){ document.getElementById('lmodal').classList.remove('on'); }
 const AUTH_MSG = {
   'auth/invalid-email':'信箱格式不對', 'auth/missing-password':'請輸入密碼', 'auth/weak-password':'密碼至少要 6 個字',
@@ -739,7 +749,8 @@ async function googleLogin(){
   try{ await A.signInWithPopup(auth, p); closeLogin(); }
   catch(e){
     const c = e && e.code;
-    if(c==='auth/popup-blocked' || c==='auth/operation-not-supported-in-this-environment') A.signInWithRedirect(auth, p);
+    if(c==='auth/popup-blocked' || c==='auth/operation-not-supported-in-this-environment' || c==='auth/web-storage-unsupported')
+      document.getElementById('lErr').textContent = 'Google 登入在這個瀏覽器打不開，請改用下面的信箱＋密碼登入 👇';
     else if(c!=='auth/popup-closed-by-user' && c!=='auth/cancelled-popup-request') document.getElementById('lErr').textContent = authErr(e);
   }
 }
@@ -750,8 +761,8 @@ async function emailAuth(kind){
   try{
     if(kind==='signup'){
       const cr = await A.createUserWithEmailAndPassword(auth, em, pw);
-      await A.sendEmailVerification(cr.user);
-      closeLogin(); toast('註冊好了！到信箱點驗證信（也看一下垃圾信件匣）📧');
+      if(isAllowed(cr.user)) await A.sendEmailVerification(cr.user).catch(()=>{});
+      closeLogin(); toast(isAllowed(cr.user) ? '註冊好了！到信箱點驗證信（也看一下垃圾信件匣）📧' : '註冊好了，可以看帳了 👀');
     }else if(kind==='reset'){
       if(!em){ er.textContent='先在上面輸入信箱'; return; }
       await A.sendPasswordResetEmail(auth, em); toast('重設密碼的信寄出去了 📧');
@@ -826,7 +837,6 @@ async function connect(){
   mode = 'db';
   state.expenses=[]; state.exchanges=[]; state.todo={}; state.set={};
   renderAuth(); refresh();
-  A.getRedirectResult(auth).catch(()=>{});
   let lastUid = '__none';
   A.onAuthStateChanged(auth, user=>{
     applyUser(user);
@@ -1106,6 +1116,9 @@ function renderMoney(){
 
     <div class="sec-title">📅 每天花多少 <span class="ko">날마다</span></div>
     <div class="card" id="mDays"></div>
+
+    <div class="sec-title">📋 全部明細 <span class="ko">내역</span></div>
+    <div class="card" id="mList"></div>
   `;
 }
 
@@ -1227,6 +1240,15 @@ function refreshMoney(){
   const dayRows = [{id:'prep', n:'🧳 出發前'}, ...DAYS.map(d=>({id:d.id, n:`${d.n}・${d.date}（${d.wd}）`}))];
   document.getElementById('mDays').innerHTML = dayRows.map(d=>`
     <div class="daytot"><a href="#${d.id}">${d.n} ›</a><b>${NT(sumDay(d.id)+(d.id==='prep'?DEP:0))}</b></div>`).join('');
+
+  const lists = dayRows.map(d=>{
+    const items = state.expenses.filter(e=>STOP_DAY[e.stop]===d.id).sort((a,b)=>a.ts-b.ts);
+    if(!items.length) return '';
+    const tot = items.reduce((a,e)=>a+twdOf(e),0);
+    return `<details class="mday"><summary><span>${d.n}</span><b>${items.length} 筆・${NT(tot)}</b></summary><div class="xlist">${
+      items.map(e=>{ const st = STOP_BY_ID[e.stop]; return expItemHtml(e).replace('<span class="m">', `<span class="m">${esc(st ? st.name : '')}・`); }).join('')}</div></details>`;
+  }).join('');
+  document.getElementById('mList').innerHTML = lists || `<div class="small muted">${mode==='db'&&!currentUser ? '登入後就能看到每一筆' : '還沒記帳'}</div>`;
 }
 
 /* =========================================================
